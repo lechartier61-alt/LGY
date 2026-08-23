@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /compte
+Disallow: /commande
+Disallow: /panier
+Disallow: /mot-de-passe-oublie
+Disallow: /paiement/
+Sitemap: https://lgy.fr/sitemap.xml

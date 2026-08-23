@@ -1,0 +1,15 @@
+{
+  "name": "lgy-fr",
+  "version": "0.8.4-1",
+  "private": true,
+  "description": "LGY.fr V8.4.1 — correctif push GitHub complet et détection Railway Node",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "hash-password": "node scripts/hash-password.js",
+    "check": "node --check server.js && node --check public/app.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

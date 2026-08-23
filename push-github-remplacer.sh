@@ -3,81 +3,133 @@ set -euo pipefail
 
 REPO_URL="https://github.com/lechartier61-alt/LGY.git"
 BRANCH="main"
-COMMIT_MESSAGE="Remplacement complet du site LGY"
+COMMIT_MESSAGE="LGY.fr V8.4.1 - correctif déploiement Railway"
 
-echo "=============================================="
-echo " LGY.fr - Remplacer le contenu sur GitHub"
-echo " Depot : $REPO_URL"
+SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+echo "======================================================"
+echo " LGY.fr - PUSH GITHUB COMPLET ET SECURISE"
+echo " Depot   : $REPO_URL"
 echo " Branche : $BRANCH"
-echo "=============================================="
-echo
-echo "ATTENTION : ce script remplace la branche GitHub '$BRANCH'"
-echo "par le contenu du dossier dans lequel il est lancé."
+echo "======================================================"
 echo
 
-read -r -p "Continuer ? Tapez OUI : " CONFIRM
-if [[ "$CONFIRM" != "OUI" ]]; then
-  echo "Annulé."
-  exit 0
-fi
+# Sécurité : refuse catégoriquement d'envoyer un dossier incomplet.
+REQUIRED_FILES=(
+  "package.json"
+  "server.js"
+  "railway.json"
+  "public/index.html"
+  "public/app.js"
+  "public/styles.css"
+)
 
-# Toujours travailler depuis le dossier du script.
-cd "$(dirname "$0")"
+MISSING=0
+for file in "${REQUIRED_FILES[@]}"; do
+  if [[ ! -f "$SOURCE_DIR/$file" ]]; then
+    echo "ERREUR : fichier obligatoire absent : $file"
+    MISSING=1
+  fi
+done
 
-# Vérifie que Git est disponible.
-if ! command -v git >/dev/null 2>&1; then
-  echo "Erreur : Git n'est pas installé ou n'est pas disponible dans Git Bash."
+if [[ "$MISSING" -ne 0 ]]; then
+  echo
+  echo "Le push est BLOQUE pour éviter de remplacer GitHub par un dossier incomplet."
+  echo "Extrayez d'abord LE ZIP COMPLET, puis lancez ce script depuis ce dossier."
   exit 1
 fi
 
-# Initialise le dépôt local si le ZIP a été extrait dans un dossier neuf.
-if [[ ! -d ".git" ]]; then
-  git init
+echo "Application Node detectee :"
+echo "  ✓ package.json"
+echo "  ✓ server.js"
+echo "  ✓ railway.json"
+echo "  ✓ public/app.js"
+echo
+echo "Railway pourra donc detecter l'application Node et lancer : npm start"
+echo
+
+read -r -p "Remplacer completement GitHub ? Tapez OUI : " CONFIRM
+if [[ "$CONFIRM" != "OUI" ]]; then
+  echo "Annule."
+  exit 0
 fi
 
-# Vérifie l'identité Git.
+if ! command -v git >/dev/null 2>&1; then
+  echo "ERREUR : Git n'est pas disponible."
+  exit 1
+fi
+
+TMP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$TMP_ROOT"' EXIT
+TARGET="$TMP_ROOT/LGY"
+
+echo
+echo "[1/5] Clonage du depot GitHub..."
+git clone "$REPO_URL" "$TARGET"
+
+echo
+echo "[2/5] Remplacement par TOUS les fichiers du site..."
+find "$TARGET" -mindepth 1 -maxdepth 1 ! -name ".git" -exec rm -rf {} +
+
+# Copie tout le contenu extrait, sauf un éventuel .git local.
+shopt -s dotglob nullglob
+for item in "$SOURCE_DIR"/*; do
+  name="$(basename "$item")"
+  [[ "$name" == ".git" ]] && continue
+  cp -R "$item" "$TARGET/"
+done
+shopt -u dotglob nullglob
+
+cd "$TARGET"
+
+# Double vérification après copie.
+for file in "${REQUIRED_FILES[@]}"; do
+  if [[ ! -f "$file" ]]; then
+    echo "ERREUR APRES COPIE : $file absent. Push annule."
+    exit 1
+  fi
+done
+
+echo
+echo "[3/5] Verification Node..."
+if command -v node >/dev/null 2>&1; then
+  node --check server.js
+  node --check public/app.js
+  echo "  ✓ Syntaxe Node OK"
+else
+  echo "  Information : Node n'est pas installe localement, verification syntaxique ignoree."
+fi
+
+git checkout -B "$BRANCH"
+git add -A
+
+if git diff --cached --quiet; then
+  echo
+  echo "Aucun changement a envoyer."
+  exit 0
+fi
+
 if ! git config user.name >/dev/null 2>&1; then
-  read -r -p "Nom Git à utiliser : " GIT_NAME
+  read -r -p "Nom Git a utiliser : " GIT_NAME
   git config user.name "$GIT_NAME"
 fi
 
 if ! git config user.email >/dev/null 2>&1; then
-  read -r -p "E-mail Git à utiliser : " GIT_EMAIL
+  read -r -p "E-mail Git a utiliser : " GIT_EMAIL
   git config user.email "$GIT_EMAIL"
 fi
 
-# Configure l'adresse du dépôt LGY.
-if git remote get-url origin >/dev/null 2>&1; then
-  git remote set-url origin "$REPO_URL"
-else
-  git remote add origin "$REPO_URL"
-fi
+echo
+echo "[4/5] Commit..."
+git commit -m "$COMMIT_MESSAGE"
 
 echo
-echo "Récupération de l'état actuel de GitHub..."
-git fetch origin "$BRANCH" || true
-
-# Crée/repositionne la branche locale main sur le contenu actuel du dossier.
-git checkout -B "$BRANCH"
-
-echo
-echo "Préparation de tous les fichiers..."
-git add -A
-
-if git diff --cached --quiet; then
-  echo "Aucun changement à envoyer."
-else
-  git commit -m "$COMMIT_MESSAGE"
-fi
-
-echo
-echo "Envoi vers GitHub..."
-echo "Le push utilise --force-with-lease pour éviter d'écraser"
-echo "une modification distante arrivée après la récupération."
+echo "[5/5] Push complet vers GitHub..."
 git push -u origin "$BRANCH" --force-with-lease
 
 echo
-echo "=============================================="
-echo " Terminé : GitHub a été mis à jour."
-echo " $REPO_URL"
-echo "=============================================="
+echo "======================================================"
+echo " TERMINE"
+echo " GitHub contient maintenant l'application Node complete."
+echo " Railway doit voir package.json + server.js et utiliser npm start."
+echo "======================================================"
